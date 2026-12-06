@@ -14,7 +14,8 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__Robots: "Data Source=/data/robots.db"
       # Refuse to start (instead of creating an empty DB) if /data/robots.db is missing.
-      Database__RequireExisting: "true"
+      # First run on a fresh clone: `ROBOTS_REQUIRE_EXISTING_DB=false docker compose up -d` creates an empty DB.
+      Database__RequireExisting: "${ROBOTS_REQUIRE_EXISTING_DB:-true}"
       # Reject requests whose Host header is not local (DNS-rebinding protection).
       AllowedHosts: "localhost;127.0.0.1"
     volumes:
