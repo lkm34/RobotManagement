@@ -1,0 +1,96 @@
+# RobotManagement: engineering guide for Claude
+
+## Repository layout
+This is the repository root (git, published to GitHub). Launch Claude Code from here so it finds `.claude/agents/`. All paths below are relative to this folder.
+
+- `RobotManagement/`: ASP.NET Core Web API on .NET 10. MVC controllers in `Controllers/`, interface-based services in `Services/` registered in `Program.cs`, EF Core 10 + SQLite (`AppDbContext` in `Data/AppContext.cs`, database file `robots.db`), DTOs with DataAnnotations in `DTOs/`, entities in `Models/`, migrations in `Migrations/` (applied at startup).
+- `RobotManagement.Tests/`: xUnit unit tests using hand-written fakes (`FakeRobotService`). No mocking library.
+- `CSharpCrashCourse.sln`: the solution containing both projects. `RobotManagement/RobotManagement.sln` does **not** include the tests.
+- `RobotManagement.Web/`: the robot dashboard. It uses Vite, React 19 and TypeScript, with npm. It has no runtime dependencies beyond `react` and `react-dom`, and the robot visuals (models A/B/C) are inline SVG. Tests use Vitest, jsdom and Testing Library, without jest-dom. Lint uses oxlint. In development, Vite proxies `/api` to `http://localhost:5142`, so the API has no CORS policy. It is not part of the `.sln`.
+- `Dockerfile`, `.dockerignore`, `compose.yaml`: the Docker setup (see "Run in Docker").
+- `.gitignore` keeps `robots.db*`, `backups/`, `bin/`, `obj/`, `node_modules/`, `dist/` and secrets out of git. Never commit the database or backups.
+
+## API contract used by the dashboard
+- **Robot JSON:** `{ id, name, model, modelType: "A"|"B"|"C", isOnline, operatingTemperature }`. Enums are sent as strings, and integer values are rejected.
+- **Endpoints:**
+  - `GET /api/robots`, `GET /api/robots/online`, `GET /api/robots/{id}`
+  - `POST /api/robots` with `{ name, model, operatingTemperature, modelType? }` returns 201 with the robot
+  - `PUT /api/robots/{id}` with `{ name, model, modelType, operatingTemperature }`: every field is required; returns 204, 400 or 404. It never changes `isOnline`.
+  - `PATCH /api/robots/{id}/status` with `{ isOnline }`: the **only** way to change a robot's online state (a user decision, to avoid a stale edit overwriting a toggle)
+  - `DELETE /api/robots/{id}`
+- **Contract changes:** change the backend DTOs and `RobotManagement.Web/src/api/types.ts` together.
+
+## Build and test
+Backend: run from the repository root so the test project is included:
+```
+dotnet build && dotnet test
+```
+Frontend: run from `RobotManagement.Web/`:
+```
+npx tsc -b && npm test && npm run build && npm run lint
+```
+To run the whole app, start the API with `dotnet run` in `RobotManagement/`; it serves `http://localhost:5142`. Then run `npm run dev` in `RobotManagement.Web/` and open the URL Vite prints (normally `http://localhost:5173`).
+
+The database path comes from `ConnectionStrings:Robots` in `appsettings.json`. The default is `Data Source=robots.db`, resolved against the working directory. Set the `ConnectionStrings__Robots` environment variable to override it. At startup the app logs `Using SQLite database at <path>`. `GET /healthz` returns `Healthy`. When there is no `wwwroot`, a "WebRootPath was not found" warning is expected locally.
+
+## Run in Docker (production-like copy)
+Files at the repository root: `Dockerfile` (multi-stage: builds the Vite SPA, publishes the API and copies the SPA into `wwwroot`), `.dockerignore` (an allowlist so `*.db`, `backups/` and `bin/obj/node_modules/dist` never enter the image) and `compose.yaml`.
+
+- **Primary data:** the **local `robots.db` is the main copy**, chosen by the user. Docker uses a snapshot of it in the named volume `robotmanagement_robot-data`, mounted at `/data/robots.db`. The two copies drift apart; that's expected.
+- **Start / stop:** run from the repository root. Use `docker compose up -d --build`, then open http://localhost:8080 (the SPA and `/api`, served only on 127.0.0.1 because the API has no auth). Stop with `docker compose stop` or `docker compose down`.
+- **NEVER run `docker compose down -v`.** It deletes the volume, and the database with it.
+- **WAL mode:** the databases run in SQLite WAL mode, so recent writes can sit in `robots.db-wal`. **Never copy `robots.db` alone with `cp`.** Always make a consistent single-file copy with the host's `sqlite3`, using `sqlite3 <src> ".backup '<dest>'"`, which includes data still in the WAL file. The aspnet image has no `sqlite3`, so run it on the host.
+- **Refresh the snapshot from local** (this overwrites the Docker copy):
+  1. Back up the Docker copy first (see below).
+  2. Run `docker compose stop`.
+  3. Run `sqlite3 RobotManagement/robots.db ".backup '<staging>/robots.db'"`.
+  4. Run `docker compose run --rm --no-deps --entrypoint bash -v "<staging>/robots.db:/import/robots.db:ro" app -c 'cp /import/robots.db /data/robots.db && rm -f /data/robots.db-wal /data/robots.db-shm'`.
+
+     It runs as the image's non-root `app` user, which owns `/data`, so no chown is needed. Do not use `--user root`: compose sets `cap_drop: [ALL]`, so root can't write into `/data`.
+  5. Run `docker compose up -d`.
+
+  **Missing database:** compose sets `Database__RequireExisting=true`. If `/data/robots.db` is missing (for example, an empty or recreated volume), the container logs a Critical error and exits with code 1, so `restart` loops it, instead of creating an empty database. Fix it by doing the import above. For a brand-new empty volume, run `docker compose create` first, then import, then `up`.
+- **Back up the Docker copy:**
+  1. Run `docker compose stop`.
+  2. Copy the db and its WAL files out: `for f in robots.db robots.db-wal robots.db-shm; do docker compose cp app:/data/$f <staging>/ 2>/dev/null; done`.
+  3. Consolidate them into one file: `sqlite3 <staging>/robots.db ".backup './robots-docker-backup.db'"`.
+- **SQLite limits:** run one container per volume, never point local `dotnet run` at the volume's file, and no scaling out.
+- **Hardening:**
+  - `AllowedHosts` is `localhost;127.0.0.1`, in both `appsettings.json` and compose, which blocks DNS rebinding. Other `Host` headers get a 400.
+  - The container runs non-root with a read-only root filesystem: `/tmp` is a tmpfs and only `/data` is writable. It also uses `cap_drop: [ALL]` and `no-new-privileges`.
+  - `/healthz` runs a database query (`DatabaseHealthCheck`).
+  - Startup validation lives in `Data/DatabaseSettings.cs`. A blank connection string fails at startup.
+- **Tests:** stay outside Docker. Use the backend and frontend commands above.
+
+`dotnet ef` works from `RobotManagement/`. Migrations are applied automatically when the API starts, so back up `robots.db` before running a new migration against it. Previous backups are in `RobotManagement/backups/` (not in git).
+
+`RobotManagement/robots.db` holds real data and is not in git. Never delete or reset it, and do not run experiments against it. For smoke tests, copy it to a temporary folder and run the app there.
+
+## Working model: you are the engineering lead
+The main Claude session acts as **engineering lead and orchestrator**. It owns the plan, delegates specialized work to the project agents in `.claude/agents/`, integrates their results, and reports to the user.
+
+| Agent | Use for | Can edit files? |
+|---|---|---|
+| `architect` | Investigating architecture and tradeoffs; producing implementation plans | No (read-only) |
+| `backend-engineer` | API, business logic, EF Core data access and migrations, auth, backend tests | Yes |
+| `frontend-engineer` | React/TypeScript UI in `RobotManagement.Web/`, state, API integration, frontend tests | Yes |
+| `qa-engineer` | Test strategy, unit/integration/regression tests, edge cases | Test projects only |
+| `code-reviewer` | Independent review of correctness, security, performance, maintainability | No (read-only) |
+
+### Rules
+1. **Delegate specialized work** to the matching agent rather than doing it all in the main session. Small, obvious edits (a typo, a one-line fix) can be done directly.
+2. **Parallelize independent work.** Launch agents in parallel for independent research and for implementation tasks that touch disjoint files, for example `architect` investigating one area while `qa-engineer` maps existing test coverage.
+3. **Never let two agents edit the same file at the same time.** Before launching parallel implementers, assign each one an explicit list of files it owns. If their work overlaps, run them one after another.
+4. **Plan before substantial changes.** For any new feature, new endpoint, schema change, new dependency, or change spanning several files, get an implementation plan first (normally from `architect`), and present it to the user for approval before implementation starts.
+5. **Tests and build verification are required.** Every change ships with tests (written by the implementing agent or `qa-engineer`), and `dotnet build` and `dotnet test` must pass from the repository root (plus the frontend checks for frontend changes) before the work is reported as done. Report actual results, including failures.
+6. **Independent review before "done".** Before declaring a substantial feature complete, run `code-reviewer` on it. The reviewer has no shell, so give it the list of changed files (from `git status`/`git diff --stat`) and the intent of the change. Fix Critical and High findings, or explicitly tell the user why they were not fixed.
+7. **No commits or pushes without the user's approval.** The remote is the user's GitHub repo `RobotManagement` (account lkm34). Never run `git commit`, `git push`, or other git write operations unless the user explicitly asks for that specific action.
+8. **No new dependencies without approval.** Do not install NuGet or npm packages or tools unless the user approves.
+
+### Typical flow for a feature
+1. `architect`: plan, with file ownership per step → user approves.
+2. `backend-engineer` / `frontend-engineer`, in parallel only where the files don't overlap → implement with unit tests.
+3. `qa-engineer`: extra edge-case and regression tests.
+4. Lead: run the backend and frontend build and test commands above.
+5. `code-reviewer`: fix findings → re-verify build and tests.
+6. Lead: summarize changes, test results and review outcome for the user.

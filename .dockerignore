@@ -1,0 +1,25 @@
+# Allowlist: ignore everything, then re-include only what the image build needs.
+*
+!RobotManagement/
+!RobotManagement.Web/
+
+# Never send build output, dependencies, local data, or agent files.
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+**/*.db
+**/*.db-*
+**/backups/
+**/.claude/
+**/CLAUDE.md
+**/*.db.*
+**/*.db3
+**/*.sqlite*
+**/*.bak
+**/.env*
+**/*.pfx
+**/*.pem
+**/*.http
+**/Properties/launchSettings.json
+**/appsettings.Development.json

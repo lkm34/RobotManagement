@@ -1,0 +1,41 @@
+# WARNING: never run `docker compose down -v` for this project.
+# The -v flag deletes the robot-data volume, which holds the SQLite database.
+# Use plain `docker compose down` to stop the app and keep the data.
+
+name: robotmanagement
+
+services:
+  app:
+    build: .
+    image: robotmanagement:local
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Robots: "Data Source=/data/robots.db"
+      # Refuse to start (instead of creating an empty DB) if /data/robots.db is missing.
+      Database__RequireExisting: "true"
+      # Reject requests whose Host header is not local (DNS-rebinding protection).
+      AllowedHosts: "localhost;127.0.0.1"
+    volumes:
+      - robot-data:/data
+    # Hardening: immutable root filesystem (only /data volume and /tmp are writable),
+    # no Linux capabilities, no privilege escalation.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    restart: unless-stopped
+    healthcheck:
+      # No curl/wget in the aspnet image; use bash's /dev/tcp instead.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q Healthy <&3"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  robot-data:
