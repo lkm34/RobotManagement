@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { jsonResponse, makeRobot } from '../test/fixtures'
-import { ApiError, normalizeFieldErrors, robotsClient } from './robotsClient'
+import { ApiError, normalizeFieldErrors, robotsClient, setUnauthorizedHandler } from './robotsClient'
 
 const fetchMock = vi.fn<typeof fetch>()
 
@@ -115,6 +115,62 @@ describe('robotsClient', () => {
     const error = await robotsClient.getAll().catch((e) => e)
     expect(error).toBeInstanceOf(ApiError)
     expect(error.status).toBe(0)
+  })
+})
+
+describe('unauthorized handler', () => {
+  afterEach(() => {
+    setUnauthorizedHandler(null)
+  })
+
+  it('a 401 from any robots call invokes the handler and still rejects with ApiError', async () => {
+    const handler = vi.fn()
+    setUnauthorizedHandler(handler)
+    fetchMock.mockResolvedValue(new Response(null, { status: 401 }))
+
+    const calls = [
+      robotsClient.getAll(),
+      robotsClient.create({ name: 'n', model: 'm', operatingTemperature: 0 }),
+      robotsClient.update(1, { name: 'n', model: 'm', modelType: 'A', operatingTemperature: 0 }),
+      robotsClient.setStatus(1, true),
+      robotsClient.remove(1),
+    ]
+    for (const call of calls) {
+      const error = await call.catch((e) => e)
+      expect(error).toBeInstanceOf(ApiError)
+      expect(error.status).toBe(401)
+    }
+    expect(handler).toHaveBeenCalledTimes(5)
+  })
+
+  it('other errors do not invoke the handler', async () => {
+    const handler = vi.fn()
+    setUnauthorizedHandler(handler)
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 403 }))
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 500 }))
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+
+    await robotsClient.getAll().catch(() => {})
+    await robotsClient.getAll().catch(() => {})
+    await robotsClient.getAll().catch(() => {})
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('the returned function unregisters the handler, but not a newer one', async () => {
+    const first = vi.fn()
+    const second = vi.fn()
+    const unregisterFirst = setUnauthorizedHandler(first)
+    setUnauthorizedHandler(second)
+    unregisterFirst()
+    fetchMock.mockResolvedValue(new Response(null, { status: 401 }))
+
+    await robotsClient.getAll().catch(() => {})
+    expect(first).not.toHaveBeenCalled()
+    expect(second).toHaveBeenCalledTimes(1)
+
+    setUnauthorizedHandler(null)
+    await robotsClient.getAll().catch(() => {})
+    expect(second).toHaveBeenCalledTimes(1)
   })
 })
 

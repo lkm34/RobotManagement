@@ -1,9 +1,12 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using RobotManagement.Models;
 
 namespace RobotManagement.Data;
 
-public class AppDbContext : DbContext
+// IdentityDbContext adds the AspNet* user/role tables; base.OnModelCreating below configures them.
+public class AppDbContext : IdentityDbContext<IdentityUser>
 {
     public AppDbContext(DbContextOptions<AppDbContext> options)
         : base(options)

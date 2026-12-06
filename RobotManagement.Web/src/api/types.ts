@@ -60,3 +60,26 @@ export const ROBOT_RULES = {
   tempMin: -50,
   tempMax: 200,
 } as const
+
+/** Body of POST /api/auth/login. */
+export interface LoginRequest {
+  email: string
+  password: string
+}
+
+/** Response of GET /api/auth/me. */
+export interface CurrentUser {
+  email: string
+  roles: string[]
+}
+
+/** Body of POST /api/auth/change-password. */
+export interface ChangePasswordRequest {
+  currentPassword: string
+  newPassword: string
+}
+
+/** Password policy mirrored from the API (client-side check only). */
+export const AUTH_RULES = {
+  passwordMin: 12,
+} as const

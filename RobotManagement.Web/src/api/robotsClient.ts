@@ -63,10 +63,19 @@ async function toApiError(response: Response): Promise<ApiError> {
   );
 }
 
-async function request(path: string, init?: RequestInit): Promise<Response> {
+/**
+ * Shared fetch wrapper for every /api call. Sends JSON headers and the session
+ * cookie (same-origin), and turns non-2xx responses and network failures into
+ * ApiError.
+ */
+export async function apiRequest(
+  url: string,
+  init?: RequestInit
+): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(`${BASE_URL}${path}`, {
+    response = await fetch(url, {
+      credentials: "same-origin",
       ...init,
       headers: {
         Accept: "application/json",
@@ -83,7 +92,30 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
   return response;
 }
 
-function jsonBody(body: unknown): RequestInit["body"] {
+let unauthorizedHandler: (() => void) | null = null;
+
+/**
+ * Registers the callback invoked when any robots call gets a 401 (session
+ * missing or expired). The call still rejects with the ApiError. Returns a
+ * function that unregisters the handler (if it is still the current one).
+ */
+export function setUnauthorizedHandler(handler: (() => void) | null): () => void {
+  unauthorizedHandler = handler;
+  return () => {
+    if (unauthorizedHandler === handler) unauthorizedHandler = null;
+  };
+}
+
+async function request(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await apiRequest(`${BASE_URL}${path}`, init);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) unauthorizedHandler?.();
+    throw error;
+  }
+}
+
+export function jsonBody(body: unknown): RequestInit["body"] {
   return JSON.stringify(body);
 }
 

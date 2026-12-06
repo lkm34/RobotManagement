@@ -1,19 +1,145 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import './App.css'
 import { ApiError } from './api/robotsClient'
-import type { Robot } from './api/types'
+import type { ChangePasswordRequest, CurrentUser, Robot } from './api/types'
+import { ChangePasswordForm } from './components/ChangePasswordForm'
 import { ConfirmDelete } from './components/ConfirmDelete'
 import { FilterTabs, type RobotFilter } from './components/FilterTabs'
+import { LoginForm } from './components/LoginForm'
 import { RobotForm, type RobotFormSubmit } from './components/RobotForm'
 import { RobotGrid } from './components/RobotGrid'
 import { SummaryBar } from './components/SummaryBar'
+import { useAuth } from './hooks/useAuth'
 import { useRobots } from './hooks/useRobots'
 
 type FormState = { mode: 'create' } | { mode: 'edit'; robot: Robot } | null
 
 const PANEL_ID = 'robot-panel'
 
+const APP_TITLE = 'Robot Management'
+const CONFIRMATION_MS = 5000
+
 function App() {
+  const { auth, login, logout, changePassword } = useAuth()
+
+  if (auth.status === 'checking') {
+    return (
+      <div className="app">
+        <p className="state-message" role="status">
+          Loading…
+        </p>
+      </div>
+    )
+  }
+
+  if (auth.status === 'signedOut') {
+    return (
+      <div className="app">
+        <header className="app-header">
+          <h1>{APP_TITLE}</h1>
+        </header>
+        <main>
+          <LoginForm onLogin={login} notice={auth.notice} />
+        </main>
+      </div>
+    )
+  }
+
+  return <SignedInApp user={auth.user} onLogout={logout} onChangePassword={changePassword} />
+}
+
+interface SignedInAppProps {
+  user: CurrentUser
+  onLogout: () => Promise<void>
+  onChangePassword: (request: ChangePasswordRequest) => Promise<void>
+}
+
+/** Header with account actions plus the dashboard. Unmounts (resetting its state) on sign-out. */
+function SignedInApp({ user, onLogout, onChangePassword }: SignedInAppProps) {
+  const [changingPassword, setChangingPassword] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
+  const [confirmation, setConfirmation] = useState<string | null>(null)
+  const [accountError, setAccountError] = useState<string | null>(null)
+
+  // The confirmation is brief: hide it after a few seconds.
+  useEffect(() => {
+    if (!confirmation) return
+    const timer = setTimeout(() => setConfirmation(null), CONFIRMATION_MS)
+    return () => clearTimeout(timer)
+  }, [confirmation])
+
+  const handleSignOut = async () => {
+    setAccountError(null)
+    setSigningOut(true)
+    try {
+      await onLogout()
+    } catch (error) {
+      setAccountError(`Could not sign out: ${error instanceof Error ? error.message : 'unknown error'}`)
+      setSigningOut(false)
+    }
+  }
+
+  return (
+    <div className="app">
+      <header className="app-header">
+        <h1>{APP_TITLE}</h1>
+        <div className="app-account">
+          <span className="app-user" title={user.email}>
+            <span className="visually-hidden">Signed in as </span>
+            {user.email}
+          </span>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setConfirmation(null)
+              setChangingPassword(true)
+            }}
+          >
+            Change password
+          </button>
+          <button type="button" className="btn" onClick={() => void handleSignOut()} disabled={signingOut}>
+            {signingOut ? 'Signing out…' : 'Sign out'}
+          </button>
+        </div>
+      </header>
+      <Dashboard>
+        {confirmation && (
+          <div className="banner banner-success" role="status">
+            <span>{confirmation}</span>
+            <button type="button" className="btn" onClick={() => setConfirmation(null)}>
+              Dismiss
+            </button>
+          </div>
+        )}
+        {accountError && (
+          <div className="banner banner-error" role="alert">
+            <span>{accountError}</span>
+            <button type="button" className="btn" onClick={() => setAccountError(null)}>
+              Dismiss
+            </button>
+          </div>
+        )}
+      </Dashboard>
+      {changingPassword && (
+        <ChangePasswordForm
+          onSubmit={onChangePassword}
+          onSuccess={() => {
+            setChangingPassword(false)
+            setConfirmation('Password changed.')
+          }}
+          onClose={() => setChangingPassword(false)}
+        />
+      )}
+    </div>
+  )
+}
+
+/**
+ * The robots view. Mounted only when signed in, so no robots request is made
+ * before sign-in. `children` (account banners) render at the top of <main>.
+ */
+function Dashboard({ children }: { children?: ReactNode }) {
   const {
     robots,
     loadState,
@@ -156,11 +282,9 @@ function App() {
   }
 
   return (
-    <div className="app">
-      <header className="app-header">
-        <h1>Robot Management</h1>
-      </header>
+    <>
       <main>
+        {children}
         <SummaryBar
           total={counts.all}
           online={counts.online}
@@ -206,7 +330,7 @@ function App() {
           onClose={() => setDeleteTarget(null)}
         />
       )}
-    </div>
+    </>
   )
 }
 
