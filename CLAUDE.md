@@ -49,7 +49,7 @@ Files at the repository root: `Dockerfile` (multi-stage: builds the Vite SPA, pu
      It runs as the image's non-root `app` user, which owns `/data`, so no chown is needed. Do not use `--user root`: compose sets `cap_drop: [ALL]`, so root can't write into `/data`.
   5. Run `docker compose up -d`.
 
-  **Missing database:** compose sets `Database__RequireExisting=true`. If `/data/robots.db` is missing (for example, an empty or recreated volume), the container logs a Critical error and exits with code 1, so `restart` loops it, instead of creating an empty database. Fix it by doing the import above. For a brand-new empty volume, run `docker compose create` first, then import, then `up`.
+  **Missing database:** compose sets `Database__RequireExisting=true`. If `/data/robots.db` is missing (for example, an empty or recreated volume), the container logs a Critical error and exits with code 1, so `restart` loops it, instead of creating an empty database. Fix it by doing the import above. For a brand-new empty volume, run `docker compose create` first, then import, then `up`. A fresh clone with no data to import can start with `ROBOTS_REQUIRE_EXISTING_DB=false docker compose up -d` once, which creates an empty database; that variable defaults to `true` in `compose.yaml`.
 - **Back up the Docker copy:**
   1. Run `docker compose stop`.
   2. Copy the db and its WAL files out: `for f in robots.db robots.db-wal robots.db-shm; do docker compose cp app:/data/$f <staging>/ 2>/dev/null; done`.
