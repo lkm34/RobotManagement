@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Read-only: CI only checks the code, it never writes to the repo or publishes anything.
+permissions:
+  contents: read
+
+# On pull requests, a newer push cancels the run still in progress.
+# On main, every commit gets its own complete run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    name: Backend (build + tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore CSharpCrashCourse.sln
+
+      - name: Build
+        run: dotnet build CSharpCrashCourse.sln --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test CSharpCrashCourse.sln --configuration Release --no-build
+
+  frontend:
+    name: Frontend (type check, tests, build, lint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: RobotManagement.Web
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: RobotManagement.Web/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Type check
+        run: npx tsc -b
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Lint
+        run: npm run lint
+
+  docker:
+    name: Docker image builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      # Build only: nothing is pushed to any registry.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          tags: robotmanagement:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

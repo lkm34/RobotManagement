@@ -74,7 +74,7 @@ The main Claude session acts as **engineering lead and orchestrator**. It owns t
 | `architect` | Investigating architecture and tradeoffs; producing implementation plans | No (read-only) |
 | `backend-engineer` | API, business logic, EF Core data access and migrations, auth, backend tests | Yes |
 | `frontend-engineer` | React/TypeScript UI in `RobotManagement.Web/`, state, API integration, frontend tests | Yes |
-| `qa-engineer` | Test strategy, unit/integration/regression tests, edge cases | Test projects only |
+| `qa-engineer` | Test strategy, unit/integration/regression tests, edge cases; read-only diff review before every push | Test projects only |
 | `code-reviewer` | Independent review of correctness, security, performance, maintainability | No (read-only) |
 
 ### Rules
@@ -84,7 +84,11 @@ The main Claude session acts as **engineering lead and orchestrator**. It owns t
 4. **Plan before substantial changes.** For any new feature, new endpoint, schema change, new dependency, or change spanning several files, get an implementation plan first (normally from `architect`), and present it to the user for approval before implementation starts.
 5. **Tests and build verification are required.** Every change ships with tests (written by the implementing agent or `qa-engineer`), and `dotnet build` and `dotnet test` must pass from the repository root (plus the frontend checks for frontend changes) before the work is reported as done. Report actual results, including failures.
 6. **Independent review before "done".** Before declaring a substantial feature complete, run `code-reviewer` on it. The reviewer has no shell, so give it the list of changed files (from `git status`/`git diff --stat`) and the intent of the change. Fix Critical and High findings, or explicitly tell the user why they were not fixed.
-7. **No commits or pushes without the user's approval.** The remote is the user's GitHub repo `RobotManagement` (account lkm34). Never run `git commit`, `git push`, or other git write operations unless the user explicitly asks for that specific action.
+7. **No commits or pushes without the user's approval.** The remote is the user's public GitHub repo `RobotManagement` (account lkm34). Never run `git commit` or other git write operations unless the user explicitly asks for that specific action.
+   **Pushing has a stricter gate. Every `git push`, including small doc fixes and follow-ups, needs all three steps:**
+   1. `qa-engineer` checks the changes to be pushed. For commits, it uses `git log origin/main..HEAD` and `git diff origin/main...HEAD`. For changes not yet committed, it uses `git status`, `git diff` and any new files. It has a shell, so it can read the diff itself, and it does not edit anything during this review. If the changes are edited after the QA check, QA checks them again.
+   2. Show the user the commits, the changed files and the QA result, and ask them to review.
+   3. Push only after the user explicitly approves that push.
 8. **No new dependencies without approval.** Do not install NuGet or npm packages or tools unless the user approves.
 
 ### Typical flow for a feature
@@ -94,3 +98,4 @@ The main Claude session acts as **engineering lead and orchestrator**. It owns t
 4. Lead: run the backend and frontend build and test commands above.
 5. `code-reviewer`: fix findings → re-verify build and tests.
 6. Lead: summarize changes, test results and review outcome for the user.
+7. Only if the user asks to publish: `qa-engineer` checks the diff, the user reviews it and approves, then `git push`.
