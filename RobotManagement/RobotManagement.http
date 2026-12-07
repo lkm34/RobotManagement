@@ -1,6 +1,29 @@
 @RobotManagement_HostAddress = http://localhost:5142
+# Fill these in locally; do not commit real credentials.
+@AdminEmail = admin@example.com
+@AdminPassword = replace-with-your-password
 
-GET {{RobotManagement_HostAddress}}/weatherforecast/
+# Sign in. The response sets the rm_auth cookie, which the client reuses for the requests below.
+POST {{RobotManagement_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{AdminEmail}}",
+  "password": "{{AdminPassword}}"
+}
+
+###
+
+GET {{RobotManagement_HostAddress}}/api/auth/me
 Accept: application/json
+
+###
+
+GET {{RobotManagement_HostAddress}}/api/robots
+Accept: application/json
+
+###
+
+POST {{RobotManagement_HostAddress}}/api/auth/logout
 
 ###

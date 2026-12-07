@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using RobotManagement.Auth;
 using RobotManagement.Data;
 using RobotManagement.Services;
 
@@ -14,6 +15,9 @@ builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite(connectionString));
 
 builder.Services.AddScoped<IRobotService, RobotService>();
+
+// Cookie sign-in (ASP.NET Core Identity), fallback "signed-in user" policy, login rate limit, Data Protection.
+builder.Services.AddRobotManagementAuth(builder.Configuration);
 
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
@@ -45,14 +49,24 @@ if (DatabaseSettings.IsRequiredDatabaseMissing(
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
+
 app.MapControllers();
-app.MapHealthChecks("/healthz");
+app.MapHealthChecks("/healthz").AllowAnonymous();
 
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     db.Database.Migrate();
+
+    // Creates the first user from Auth:BootstrapAdmin:* when the database has none.
+    await scope.ServiceProvider.GetRequiredService<AdminBootstrapper>().RunAsync(app.Configuration);
 }
 
 app.Run();
 return 0;
+
+// Exposes the entry point to WebApplicationFactory<Program> in integration tests.
+public partial class Program { }

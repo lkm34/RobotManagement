@@ -18,6 +18,12 @@ services:
       Database__RequireExisting: "${ROBOTS_REQUIRE_EXISTING_DB:-true}"
       # Reject requests whose Host header is not local (DNS-rebinding protection).
       AllowedHosts: "localhost;127.0.0.1"
+      # Data Protection keys on the volume so sign-in cookies survive container restarts.
+      DataProtection__KeysPath: /data/dp-keys
+      # First start on a database with no users only: creates the admin account. Set these once via
+      # your shell or a git-ignored .env file, then remove them (the app warns while they are set).
+      Auth__BootstrapAdmin__Email: "${ROBOTS_ADMIN_EMAIL:-}"
+      Auth__BootstrapAdmin__Password: "${ROBOTS_ADMIN_PASSWORD:-}"
     volumes:
       - robot-data:/data
     # Hardening: immutable root filesystem (only /data volume and /tmp are writable),

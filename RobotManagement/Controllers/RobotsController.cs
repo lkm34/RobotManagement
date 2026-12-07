@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RobotManagement.DTOs;
 using RobotManagement.Models;
@@ -7,6 +8,7 @@ namespace RobotManagement.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize]
 public class RobotsController : ControllerBase
 {
     private readonly IRobotService _robotService;

@@ -8,7 +8,13 @@ const fetchMock = vi.fn<typeof fetch>()
 
 beforeEach(() => {
   fetchMock.mockReset()
-  vi.stubGlobal('fetch', fetchMock)
+  // App checks the session first; answer it as signed in so the scripted
+  // responses below go to the robots calls only.
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input) === '/api/auth/me'
+      ? Promise.resolve(jsonResponse({ email: 'admin@example.com', roles: ['Admin'] }))
+      : fetchMock(input, init),
+  )
 })
 
 const robots = [
